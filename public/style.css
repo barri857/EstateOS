@@ -11,3 +11,5 @@
 .row-action{width:40px;height:40px;padding:0;flex:none;display:grid;place-items:center}.row-action[data-action=remove]:hover{color:#de858b}
 
 .dot.deal{background:#ed8cb9}
+
+.complex-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 18px}.quick-call a{display:block;margin:-5px 0 6px}.quick-call a[hidden]{display:none}.quick-call .row{justify-content:flex-end}

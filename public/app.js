@@ -1,8 +1,10 @@
+import {normalize,normalizePhone,listingKey,quickCallChanges,applyQuickChanges} from './quick-call.js';
+import {seedComplexes,complexKey,canonicalComplex,complexAliases,complexMatches} from './complexes.js';
 import {fixedFee,balance,settlement} from './fees.js';
 const $=s=>document.querySelector(s), app=$('#app'), dialog=$('#dialog');
-const pref=k=>localStorage.getItem('domora.'+k);
-const setPref=(k,v)=>localStorage.setItem('domora.'+k,v);
-let lang=pref('lang')||'ru', mode=pref('mode')||'cloud', theme=pref('theme')||'dark';
+const pref=k=>localStorage.getItem('estateos-v2.'+k);
+const setPref=(k,v)=>localStorage.setItem('estateos-v2.'+k,v);
+let lang=pref('lang')||'ru', mode=pref('mode')||(['127.0.0.1','localhost'].includes(location.hostname)?'device':'cloud'), theme=pref('theme')||'dark';
 const tr=(ru,en)=>lang==='ru'?ru:en;
 const terms={
  dashboard:'Обзор|Overview',calendar:'Календарь|Calendar',plans:'Планы|Plans',contacts:'Контакты|Contacts',portfolio:'Портфель объектов|Property portfolio',deals:'Сделки|Deals',notes:'Блокнот|Notebook',history:'Журнал изменений|Change history',settings:'Настройки|Settings',
@@ -11,11 +13,13 @@ const terms={
  open:'Запланировано|Planned',done:'Завершено|Completed',lead:'Первый контакт|First contact',qualified:'Квалификация|Qualified',offer:'Предложение|Offer',closed:'Закрыта|Closed',lost:'Потеряна|Lost',hold:'На проверке|On hold',active:'В работе|Active',sold:'Продано|Sold',none:'Не получено|Pending',intro:'Только знакомство с покупателем|Buyer introduction only',publish:'Публикация разрешена|Authorized to publish',seller:'Продавец|Seller',buyer:'Покупатель|Buyer',landlord:'Арендодатель|Landlord',tenant:'Арендатор|Tenant',
  device:'Это устройство|This device',cloud:'Облако|Cloud',save:'Сохранить|Save',add:'Добавить запись|Add record',all:'Вся команда|Whole team',login:'Войти|Sign in',logout:'Выйти|Sign out'};
 Object.assign(terms,{records:'Записи|Records',remove:'Удалить|Delete',deleted:'Удалено|Deleted',plan:'План|Plan',steps:'Этапы|Steps',goal:'Цель|Goal',deadline:'Срок|Deadline',newPlan:'Создать план|New plan',password:'Изменить пароль|Change password',accounts:'Добавить сотрудника|Add account'});
+Object.assign(terms,{complexes:'Жилые комплексы|Residential complexes',quickcall:'Быстрый звонок|Quick call'});
 const t=k=>terms[k]?.split('|')[lang==='ru'?0:1]||k;
 const founders=['Nurassyl','Bakhtiyar'];
 let names=[...founders];
 const name=n=>lang==='ru' && founders.includes(n)?(n==='Nurassyl'?'Нурасыл':'Бахтияр'):n;
 const icons={edit:'m4 16-1 5 5-1L20 8l-4-4z M13 7l4 4',remove:'M3 6h18 M8 6V3h8v3 M5 6l1 15h12l1-15 M10 10v7m4-7v7',records:'M3 4h18v16H3z M3 9h18m-13 4h9m-9 3h6',dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',calendar:'M3 6h18v15H3z M7 3v6m10-6v6M3 11h18',plans:'m3 7 2 2 4-5m2 3h10M3 16l2 2 4-5m2 3h10',contacts:'M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M3 21a8 8 0 0 1 16 0',portfolio:'M3 21h18 M5 21V8l9-5v18m0-12 5 2v10M8 12h2m-2 4h2',deals:'M3 8h18v12H3z M8 8V5h8v3m-13 5h18',notes:'M5 3h14v18H5z M8 3v18m3-13h5m-5 4h5',history:'M3 10a9 9 0 1 1 1 8 M3 4v6h6m3-4v7l4 2',settings:'M3 7h7m4 0h7M3 17h11m4 0h3 M10 4h4v6h-4z M14 14h4v6h-4z',call:'M4 3h4l2 5-2 2a15 15 0 0 0 6 6l2-2 5 2v4c-9 4-21-9-17-17z',viewing:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',receipt:'M4 6h16v14H4z M4 9h16m-6 6h4'};
+icons.complexes=icons.portfolio;
 const icon=k=>'<svg aria-hidden="true" class="ico" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -24,7 +28,7 @@ let page='dashboard', day=today(), month=day.slice(0,7), partner='', search='', 
 const local=()=>JSON.parse(pref('workspace')||'{"records":[],"history":[]}');
 const actor=()=>mode==='device'?machine:state.actor;
 let recordFilter='';
-const paths=['dashboard','records','calendar','plans','contacts','portfolio','deals','notes','history','settings'], types=['call','viewing','task','contact','property','deal','note','receipt'];
+const paths=['dashboard','records','calendar','plans','contacts','portfolio','complexes','deals','notes','history','settings'], types=['call','viewing','task','contact','property','deal','note','receipt'];
 const scheduled=r=>['call','viewing','task'].includes(r.type);
 const rows=()=>state.records.filter(r=>!partner||r.owner===partner);
 const events=()=>rows().flatMap(r=>[...(scheduled(r)||r.type==='plan'?[r]:[]),...(r.next&&r.due?[{...r,type:'task',date:r.due,title:r.next,status:'open'}]:[])]);
@@ -94,7 +98,7 @@ function confirmDelete(record){
      data.history.unshift({actor:machine,stamp:new Date().toISOString(),body:{...current,deleted:true,rev:current.rev+1}});
      setPref('workspace',JSON.stringify(data));
     };
-    if(navigator.locks)await navigator.locks.request('domora-save',remove);else remove();
+    if(navigator.locks)await navigator.locks.request('estateos-v2-save',remove);else remove();
    }
    dialog.close();await refresh();toast(t('deleted'));
   }catch(err){form.querySelector('.error').textContent=err.status===422?tr('Сначала удалите связь с этой записью в других записях.','Unlink this record from dependent records first.'):errorMsg(err);submit.disabled=false}
@@ -144,11 +148,57 @@ document.addEventListener('keydown',e=>{
  if(e.ctrlKey&&e.shiftKey&&!e.altKey&&e.code==='KeyS'){e.preventDefault();if(!e.repeat)toggleSidebar()}
  else if(e.key==='Escape'&&phoneLayout.matches&&menu)toggleSidebar();
 });
+// Unified call form; no separate contact/property forms.
+function directoryNames(){
+ const values=[...seedComplexes,...state.records.filter(r=>r.type==='complex').map(r=>r.title),...state.records.filter(r=>r.type==='property').map(r=>r.complex)].filter(Boolean);
+ const unique=new Map();for(const value of values){const canonical=canonicalComplex(value),key=complexKey(canonical);if(key&&!unique.has(key))unique.set(key,canonical)}
+ return [...unique.values()].sort((a,b)=>a.localeCompare(b,'ru'));
+}
+function complexInput(value='',required=false){
+ return '<input type="text" name="complex" id="complex-input" maxlength="160" list="complex-list" autocomplete="off" placeholder="'+tr('Начните вводить: Nexpo…','Start typing: Nexpo…')+'" '+(required?'required ':'')+'value="'+esc(value)+'"><datalist id="complex-list">'+directoryNames().map(n=>'<option value="'+esc(n)+'" label="'+esc(complexAliases(n).join(' / '))+'"></option>').join('')+'</datalist>';
+}
+function directory(){
+ const list=directoryNames().filter(n=>complexMatches(n,search));
+ return '<section class="panel"><div class="between"><h2>'+tr('Каталог ЖК Астаны','Astana residential complexes')+' · '+directoryNames().length+'</h2>'+btn('complex-add',tr('＋ Добавить ЖК','＋ Add complex'),'','primary')+'</div><p>'+tr('Начальный каталог. Добавляйте отсутствующие ЖК; список пополняется по мере работы.','Starter directory. Add missing complexes as you work.')+'</p><input id="search" aria-label="'+tr('Поиск ЖК','Search complexes')+'" placeholder="'+tr('Поиск по названию…','Search by name…')+'" value="'+esc(search)+'"><div class="complex-grid">'+list.map(n=>'<div class="line">'+esc(n)+'</div>').join('')+'</div></section>';
+}
+function addComplex(){
+ const originalMode=mode;
+ modal('<form><h2>'+tr('Добавить ЖК','Add complex')+'</h2><label>'+tr('Название ЖК','Complex name')+'<input name="title" required maxlength="160"></label><p class="error" role="alert"></p><button class="primary">'+t('save')+'</button></form>');
+ const form=dialog.querySelector('form');form.onsubmit=async e=>{
+  e.preventDefault();const title=new FormData(form).get('title').trim(),error=form.querySelector('.error');
+  if(!title||directoryNames().some(n=>complexKey(n)===complexKey(canonicalComplex(title)))){error.textContent=tr('Название уже есть в каталоге.','Name is already in the directory.');return}
+  const save=form.querySelector('.primary');save.disabled=true;
+  try{await saveRecord({type:'complex',title,owner:actor(),date:today()},0,originalMode);dialog.close();await refresh();toast(tr('ЖК добавлен','Complex added'))}catch(err){error.textContent=errorMsg(err);save.disabled=false}
+ };
+}
+function quickCall(){
+ const originalMode=mode, callId=crypto.randomUUID(), now=new Date();
+ modal('<form class="quick-call"><div class="between"><h2>'+tr('Быстрый звонок','Quick call')+'</h2>'+btn('close','×')+'</div><p>'+tr('Откройте объявление, позвоните и запишите результат. При согласии контакт, объект и звонок сохраняются вместе.','Open the listing, call and record the result. If accepted, contact, property and call save together.')+'</p><label>'+tr('Ссылка на объявление Krisha','Krisha listing link')+'<input name="source" type="url" required maxlength="600" placeholder="https://krisha.kz/a/show/…"></label><a id="listing-open" target="_blank" rel="noopener noreferrer" hidden>'+tr('Открыть объявление ↗','Open listing ↗')+'</a>'+field('phone',{})+'<a id="phone-call" hidden>'+tr('Позвонить','Call phone')+'</a><label>'+tr('ЖК (выберите или введите название)','Complex (select or enter a name)')+complexInput('',true)+'</label><label>'+tr('Имя собственника (необязательно)','Owner name (optional)')+'<input name="ownerName" maxlength="160"></label><label>'+tr('Название объекта / квартира (необязательно)','Property / unit title (optional)')+'<input name="propertyTitle" maxlength="300"></label>'+field('owner',{owner:partner||actor()})+field('notes',{})+'<div class="plan-fields">'+field('next',{})+field('due',{})+'</div><p class="error" role="alert"></p><div class="row"><button type="button" id="skip-call">'+tr('Нет / пропустить','No / skip')+'</button><button class="primary">'+tr('Да — сохранить','Yes — save all')+'</button></div></form>');
+ const form=dialog.querySelector('form'),source=form.elements.source,phone=form.elements.phone,complex=form.elements.complex,err=form.querySelector('.error'),save=form.querySelector('.primary');
+ const links=()=>{const key=listingKey(source.value),tel=normalizePhone(phone.value),a=$('#listing-open'),b=$('#phone-call');a.hidden=!key;a.href=key?'https://krisha.kz/a/show/'+key.split(':')[1]:'#';b.hidden=!tel;b.href=tel?'tel:+'+tel:'#'};
+ form.addEventListener('input',links);
+ // No/skip intentionally stores nothing and immediately opens the next empty call.
+ $('#skip-call').onclick=()=>{dialog.close();quickCall();toast(tr('Не сохранено','Not saved'))};
+ form.onsubmit=async e=>{
+  e.preventDefault();const d=Object.fromEntries(new FormData(form));
+  const known=directoryNames().find(n=>complexKey(n)===complexKey(canonicalComplex(d.complex)));
+  d.complex=known||d.complex.trim();d.callId=callId;d.date=iso(now);d.time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  save.disabled=true;$('#skip-call').disabled=true;
+  try{
+   if(mode!==originalMode)throw Error();
+   if(mode==='cloud')await api('quick-call',d);
+   else{const commit=()=>{const data=local(),changes=quickCallChanges(data.records,d,names,()=>crypto.randomUUID());setPref('workspace',JSON.stringify(applyQuickChanges(data,changes,machine)))};if(navigator.locks)await navigator.locks.request('estateos-v2-save',commit);else commit()}
+   dialog.close();await refresh();toast(tr('Контакт, объект и звонок сохранены','Contact, property and call saved'));quickCall();
+  }catch(e){err.textContent=e.status===409?tr('Проверьте дубликаты или связь объявления с контактом.','Check duplicate records or the listing’s linked contact.'):e.status===400?tr('Проверьте номер, ссылку Krisha, ЖК и следующий шаг.','Check phone, Krisha link, complex and follow-up.'):errorMsg(e);save.disabled=false;$('#skip-call').disabled=false}
+ };
+ source.focus();
+}
+
 function render(){
  document.body.className=theme;document.documentElement.lang=lang;
  const locked=mode==='cloud'&&!authenticated;
- app.innerHTML='<div class="shell '+(menu?'open ':'')+(sidebarHidden?'collapsed':'')+'"><aside id="sidebar"><div class="brand"><img src="/icon.svg" alt="">EstateOS Practice</div>'+paths.map((k,i)=>(i===3||i===7?'<div class="navgap"></div>':'')+btn('nav',icon(k)+' '+t(k),k,'nav '+(page===k?'active':''))).join('')+'</aside><div><div class="top"><div class="row">'+sidebarToggle()+'<small>EstateOS　/　</small><b>'+t(page)+'</b></div><div class="row">'+select('mode',['device','cloud'],mode,t)+'<span class="avatar">'+esc(actor()?.[0]||'·')+'</span></div></div><main><header><div><div class="eyebrow">'+tr('Астана · Недвижимость','Astana · Real estate')+'</div><h1>'+t(page)+'</h1></div><div class="row">'+(!locked&&!['history','settings'].includes(page)?select('partner',['',...names],partner,n=>n?name(n):t('all'))+btn('add','＋ '+t(page==='plans'?'newPlan':'add'),page==='plans'?'plan':defaultType[page]||'call','primary'):'')+'</div></header>'+
- (page==='settings'?settings():locked?'<section class="panel"><h2>'+tr('Общее пространство партнёров','Shared partner workspace')+'</h2><p>'+ (unavailable?tr('Сервер недоступен.','Server unavailable.'):tr('Войдите в свой аккаунт.','Sign in with your partner account.'))+'</p>'+btn('login',t('login'),'','primary')+'</section>':page==='dashboard'||page==='calendar'?dash():page==='plans'?plans():page==='history'?'<section class="panel">'+(state.history.map(h=>'<details class="line"><summary>'+(h.body.deleted?t('deleted')+' · ':'')+esc(h.body.title)+' · '+esc(name(h.actor))+' · '+new Date(h.stamp).toLocaleString(lang)+'</summary><p>'+Object.entries(h.body).filter(([k])=>!['id'].includes(k)).map(([k,v])=>esc(t(k==='notes'?'details':k))+' — '+esc(formatValue(k,v))).join('\n')+'</p></details>').join('')||blank(tr('Изменения появятся после первой записи.','Your first saved record will appear here.')))+'</section>':listing())+'</main></div></div>';
+ app.innerHTML='<div class="shell '+(menu?'open ':'')+(sidebarHidden?'collapsed':'')+'"><aside id="sidebar"><div class="brand"><img src="/icon.svg" alt="">EstateOS V2</div>'+paths.map((k,i)=>(i===3||i===7?'<div class="navgap"></div>':'')+btn('nav',icon(k)+' '+t(k),k,'nav '+(page===k?'active':''))).join('')+'</aside><div><div class="top"><div class="row">'+sidebarToggle()+'<small>EstateOS　/　</small><b>'+t(page)+'</b></div><div class="row">'+select('mode',['device','cloud'],mode,t)+'<span class="avatar">'+esc(actor()?.[0]||'·')+'</span></div></div><main><header><div><div class="eyebrow">'+tr('Астана · Недвижимость','Astana · Real estate')+'</div><h1>'+t(page)+'</h1></div><div class="row">'+(!locked&&!['history','settings'].includes(page)?select('partner',['',...names],partner,n=>n?name(n):t('all'))+btn('quickcall',icon('call')+' '+t('quickcall'),'','primary')+(page!=='complexes'?btn('add','＋ '+t(page==='plans'?'newPlan':'add'),page==='plans'?'plan':defaultType[page]||'call'):''):'')+'</div></header>'+
+ (page==='settings'?settings():locked?'<section class="panel"><h2>'+tr('Общее пространство партнёров','Shared partner workspace')+'</h2><p>'+ (unavailable?tr('Сервер недоступен.','Server unavailable.'):tr('Войдите в свой аккаунт.','Sign in with your partner account.'))+'</p>'+btn('login',t('login'),'','primary')+'</section>':page==='dashboard'||page==='calendar'?dash():page==='plans'?plans():page==='complexes'?directory():page==='history'?'<section class="panel">'+(state.history.map(h=>'<details class="line"><summary>'+(h.body.deleted?t('deleted')+' · ':'')+esc(h.body.title)+' · '+esc(name(h.actor))+' · '+new Date(h.stamp).toLocaleString(lang)+'</summary><p>'+Object.entries(h.body).filter(([k])=>!['id'].includes(k)).map(([k,v])=>esc(t(k==='notes'?'details':k))+' — '+esc(formatValue(k,v))).join('\n')+'</p></details>').join('')||blank(tr('Изменения появятся после первой записи.','Your first saved record will appear here.')))+'</section>':listing())+'</main></div></div>';
 }
 const schemas={contact:['role','phone','language','source'],property:['contact','complex','year','evidence','source','price','permission','status'],deal:['contact','property','status','fee'],call:['contact','property','deal','status'],viewing:['contact','property','deal','status'],task:['contact','property','deal','status'],note:['contact','property','board'],receipt:['deal','amount']};
 function formatValue(k,v){if(moneyFields.includes(k)||k==='fee')return displayMoney(k,v);if(k==='steps'&&Array.isArray(v))return v.map(step=>(step.done?'✓ ':'○ ')+step.text).join(', ');if(['property','contact','deal'].includes(k))return state.records.find(r=>r.id===v)?.title||v;if(k==='owner')return name(v);return ['type','status','permission','role'].includes(k)?t(v):v}
@@ -202,6 +252,7 @@ function field(k,r){
  const v=r[k]||'',label=t(k==='notes'?'details':k);
  if(moneyFields.includes(k))return '<label>'+label+'<input type="text" inputmode="decimal" maxlength="80" name="'+k+'" pattern="[0-9 ]+([.,][0-9]{1,2})?" '+(k==='amount'?'required ':'')+'value="'+esc(groupMoney(v))+'"></label>';
  if(k==='fee')return '<label>'+label+'<input type="text" name="fee" maxlength="6000" value="'+esc(groupTerms(v))+'"></label>';
+ if(k==='complex')return '<label>'+label+complexInput(v)+'</label>';
  if(k==='phone')return '<label>'+label+'<span class="phonebox"><span>+7</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel-national" pattern="[0-9]{3} [0-9]{3} [0-9]{4}" value="'+esc(grouped(nationalDigits(v)))+'"></span></label>';
  let opts={owner:names,role:['seller','buyer','tenant','landlord'],permission:['none','intro','publish'],language:['RU','KZ','EN'],status:r.type==='property'?['hold','active','sold']:r.type==='deal'?['lead','qualified','viewing','offer','closed','lost']:['open','done']}[k];
  const linked=['contact','property','deal'].includes(k);
@@ -215,7 +266,7 @@ function errorMsg(e){return e.status===409?tr('Запись изменена п�
 async function saveRecord(rec,rev,originalMode,paidDate,createId){
  if(mode!==originalMode)throw Error();if(mode==='cloud')await api('record',{record:rec,rev,paidDate,createId});else{
  const persist=()=>{const data=local(),old=data.records.find(x=>x.id===rec.id);if((old?.rev||0)!==rev)throw Object.assign(Error(),{status:409});if(['contact','property','deal'].some(k=>rec[k]&&!data.records.some(r=>r.type===k&&r.id===rec[k])))throw Object.assign(Error(),{status:409});const body={...rec,id:rec.id||createId||crypto.randomUUID(),rev:rev+1};if(!rec.id&&data.records.some(x=>x.id===body.id))throw Object.assign(Error(),{status:409});const payment=paidDate&&settlement(body,data.records,paidDate);const changes=payment?[body,payment]:[body];data.records=[...data.records.filter(x=>x.id!==body.id),...changes];for(const item of changes)data.history.unshift({actor:machine,stamp:new Date().toISOString(),body:item});setPref('workspace',JSON.stringify(data))};
- if(navigator.locks)await navigator.locks.request('domora-save',persist);else persist()}
+ if(navigator.locks)await navigator.locks.request('estateos-v2-save',persist);else persist()}
 
 }
 function editor(r){
@@ -251,9 +302,10 @@ function editor(r){
   };
  }
  const form=dialog.querySelector('form');if($('#kind'))$('#kind').onchange=e=>editor({...Object.fromEntries(new FormData(form)),type:e.target.value});
- form.onsubmit=async e=>{e.preventDefault();const rec={...Object.fromEntries(new FormData(form)),type:r.type,...(r.id?{id:r.id}:{})};
+ form.onsubmit=async e=>{e.preventDefault();const rec={...r,...Object.fromEntries(new FormData(form)),type:r.type,...(r.id?{id:r.id}:{})};
  for(const key of moneyFields)if(rec[key])rec[key]=ungroupMoney(rec[key]).replace(',','.');
- if(rec.type==='contact'){
+ if(rec.type==='property'&&rec.complex){rec.complex=directoryNames().find(n=>complexKey(n)===complexKey(canonicalComplex(rec.complex)))||rec.complex.trim();rec.complexKey=normalize(rec.complex)}
+  if(rec.type==='contact'){
   const initial=grouped(nationalDigits(r.phone||''));
   rec.phone=r.phone && rec.phone===initial && !/^(?:\+?7|8)?\d{10}$/.test(r.phone.replace(/[ ()-]/g,''))?r.phone:rec.phone?'+7 '+rec.phone:'';
  }
@@ -264,11 +316,11 @@ function editor(r){
 }
 function login(){modal('<form><div class="between"><h2>'+t('login')+'</h2>'+btn('close','×')+'</div><label>'+tr('Аккаунт','Account')+'<input required name="name" autocomplete="username" list="known-users"><datalist id="known-users">'+options(founders,'',x=>x)+'</datalist></label><label>'+tr('Пароль','Password')+'<input required name="password" type="password" autocomplete="current-password"></label><p role="alert" class="error"></p><button class="primary">'+t('login')+'</button></form>');dialog.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api('login',Object.fromEntries(new FormData(e.target)));dialog.close();await refresh()}catch(err){dialog.querySelector('.error').textContent=errorMsg(err)}}}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;e.preventDefault();const v=b.dataset.value;switch(b.dataset.action){
- case 'menu':return toggleSidebar();case 'nav':page=v;menu=false;search='';break;case 'month':{let d=parse(month+'-01');d.setMonth(d.getMonth()+Number(v));day=iso(d);month=day.slice(0,7);break}case 'day':day=v;month=v.slice(0,7);break;case 'remove':return confirmDelete(state.records.find(r=>r.id===v));case 'edit':{const r=state.records.find(r=>r.id===v);return r.type==='plan'?planEditor(r):editor(r)}case 'add':{const r={type:v,date:page==='plans'?today():day,owner:partner||actor()};return v==='plan'?planEditor({...r,status:'open',steps:[]}):editor(r)}case 'password':case 'accounts':return accountForm(b.dataset.action);case 'close':return dialog.close();case 'login':return login();case 'logout':try{await api('logout',{});return refresh()}catch(err){return toast(errorMsg(err))}}
+ case 'quickcall':return quickCall();case 'complex-add':return addComplex();case 'menu':return toggleSidebar();case 'nav':page=v;menu=false;search='';break;case 'month':{let d=parse(month+'-01');d.setMonth(d.getMonth()+Number(v));day=iso(d);month=day.slice(0,7);break}case 'day':day=v;month=v.slice(0,7);break;case 'remove':return confirmDelete(state.records.find(r=>r.id===v));case 'edit':{const r=state.records.find(r=>r.id===v);return r.type==='plan'?planEditor(r):editor(r)}case 'add':{const r={type:v,date:page==='plans'?today():day,owner:partner||actor()};return v==='plan'?planEditor({...r,status:'open',steps:[]}):editor(r)}case 'password':case 'accounts':return accountForm(b.dataset.action);case 'close':return dialog.close();case 'login':return login();case 'logout':try{await api('logout',{});return refresh()}catch(err){return toast(errorMsg(err))}}
  render()});
 app.onchange=async e=>{const v=e.target.value;switch(e.target.id){case 'mode':mode=v;partner='';setPref('mode',v);state={records:[],history:[]};authenticated=false;render();return refresh();case 'actor':machine=v;setPref('actor',v);break;case 'theme':theme=v;setPref('theme',v);break;case 'language':lang=v;setPref('lang',v);break;case 'record-filter':recordFilter=v;break;case 'partner':partner=v;break;default:return}render()};
 app.oninput=e=>{if(e.target.id==='search'){search=e.target.value;render();$('#search').focus()}};
-window.addEventListener('storage',e=>{if(mode==='device'&&e.key==='domora.workspace')refresh()});
+window.addEventListener('storage',e=>{if(mode==='device'&&e.key==='estateos-v2.workspace')refresh()});
 setInterval(()=>{if(mode==='cloud'&&authenticated&&!dialog.open&&!document.hidden&&document.activeElement?.id!=='search')refresh()},10000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 refresh();
