@@ -31,7 +31,7 @@ async function route(req,res,db,url,data){
    if(!db.prepare('SELECT 1 FROM users WHERE name=? AND salt=?').get(user.name,user.salt))fail(401);
    db.prepare('DELETE FROM attempts WHERE name=?').run(data.name);
    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
-   const estateos_v2_sid=randomBytes(32).toString('hex');
+   const sid=randomBytes(32).toString('hex');
    db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(sid),user.name,Date.now()+604800000);
    res.setHeader('Set-Cookie','estateos_v2_sid='+sid+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800'+(production?'; Secure':''));
    return json(200,{name:user.name});
